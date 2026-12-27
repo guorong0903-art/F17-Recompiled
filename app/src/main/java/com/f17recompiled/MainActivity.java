@@ -1009,7 +1009,10 @@ public class MainActivity extends Activity {
     }
     private void clearIso() {
         autoLaunchPending = false;
-        if(isoUri!=null)try{getContentResolver().releasePersistableUriPermission(isoUri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
+        if(isoUri!=null) {
+            try{getContentResolver().releasePersistableUriPermission(isoUri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
+            GameImageAccess.forget(getApplicationContext(), isoUri);
+        }
         isoUri=null;isoName=null;isoAccessValid=false;isoRegion=RuntimeBridge.Region.UNKNOWN;
         prefs.edit().remove("iso_uri").remove("iso_name").remove("iso_verified_at_ms").putBoolean("last_session_started",false).apply();
     }
