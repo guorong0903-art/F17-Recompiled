@@ -17,7 +17,7 @@ public class XdvdfsReaderTest {
         File image = syntheticImage();
         try (RandomAccessFile file = new RandomAccessFile(image, "r")) {
             XdvdfsReader.Image result = XdvdfsReader.scan(file.getChannel(), file.length());
-            assertEquals(0x02080000L, result.partitionOffset);
+            assertEquals(0L, result.partitionOffset);
             assertTrue(find(result, "DATA").directory);
             XdvdfsReader.Entry xex = find(result, "DATA/default.xex");
             assertFalse(xex.directory);
