@@ -817,6 +817,7 @@ public class MainActivity extends Activity {
         // The new selection is durable and readable; release the previous
         // document grant so repeated ISO changes do not accumulate permissions.
         if (isoUri != null && !isoUri.equals(uri)) {
+            GameImageAccess.forget(getApplicationContext(), isoUri);
             try {
                 getContentResolver().releasePersistableUriPermission(
                         isoUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
