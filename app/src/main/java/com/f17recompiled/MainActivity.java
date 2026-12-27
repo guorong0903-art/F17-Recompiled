@@ -274,7 +274,7 @@ public class MainActivity extends Activity {
         section(l,"GAME");
         row(l,"GAME LIBRARY","Imported ISO and file verification",()->showPage("library"));
         row(l,"LAUNCH & COMPATIBILITY","Runtime checks and launch readiness",()->showPage("launch"));
-        row(l,"IMPORT GAME","Choose a FIFA 17 Xbox 360 USA ISO",this::pickIso);
+        row(l,"IMPORT GAME","Choose a legally obtained FIFA 17 Xbox 360 ISO from any supported region",this::pickIso);
         section(l,"CONFIGURATION");
         row(l,"CONTROLLER & INPUT","Touch layout and connected gamepads",()->showPage("controls"));
         row(l,"DISPLAY & GRAPHICS","Resolution, FPS cap and VSync",()->showPage("graphics"));
@@ -365,7 +365,7 @@ public class MainActivity extends Activity {
 
     private View help() {
         LinearLayout l=page("HELP & TROUBLESHOOTING","Quick setup notes for the alpha release.");
-        row(l,"1 · IMPORT THE GAME","Choose your legally obtained FIFA 17 Xbox 360 USA .iso",this::pickIso);
+        row(l,"1 · IMPORT THE GAME","Choose your legally obtained FIFA 17 Xbox 360 ISO from any region",this::pickIso);
         row(l,"2 · WAIT FOR VERIFICATION","The title ID and region must pass before Launch is enabled",()->showPage("library"));
         row(l,"3 · START THE RUNTIME","A compatible ARM64 device and Vulkan driver are required",()->showPage("launch"));
         row(l,"4 · CONTROLLER CUSTOMIZATION","Open the in-game Guide menu, choose Customize, drag controls, then Done",()->showPage("controls"));
