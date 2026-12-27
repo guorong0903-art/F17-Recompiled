@@ -64,6 +64,25 @@ public class XdvdfsReaderTest {
         } finally { image.delete(); }
     }
 
+    @Test public void rejectsDuplicateDirectoryTableReferences() throws Exception {
+        File image = syntheticImage();
+        try (RandomAccessFile file = new RandomAccessFile(image, "rw")) {
+            // Add a second directory entry that aliases DATA's exact table extent.
+            file.seek(33L * S + 64 + 4);
+            file.write(new byte[] {34, 0, 0, 0});
+            file.write(new byte[] {0, 8, 0, 0});
+            file.seek(33L * S + 64 + 12);
+            file.write(0x10);
+            putNameAtFile(file, 33L * S + 64 + 14, "ALIAS");
+            try {
+                XdvdfsReader.scan(file.getChannel(), file.length());
+                fail("Expected duplicate directory extent to be rejected");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("XDVDFS"));
+            }
+        } finally { image.delete(); }
+    }
+
     @Test public void rejectsImageWithoutXdvdfsDescriptor() throws Exception {
         File image = File.createTempFile("f17-no-xdvdfs-", ".iso");
         try (RandomAccessFile file = new RandomAccessFile(image, "rw")) {
@@ -114,6 +133,13 @@ public class XdvdfsReaderTest {
             file.getChannel().force(true);
         }
         return image;
+    }
+
+    private static void putNameAtFile(RandomAccessFile file, long offset, String name) throws Exception {
+        byte[] bytes = name.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        file.seek(offset - 1);
+        file.write(bytes.length);
+        file.write(bytes);
     }
 
     private static void putName(byte[] data, int offset, String name) {
