@@ -114,7 +114,12 @@ public final class XdvdfsReader {
             nodes.push(0);
             while (!nodes.isEmpty()) {
                 int node = nodes.pop();
-                if (node < 0 || node > table.length - 14 || !visitedNodes.add(node)) continue;
+                if (node < 0 || node > table.length - 14) {
+                    throw new IOException("An XDVDFS directory link points outside its table.");
+                }
+                if (!visitedNodes.add(node)) {
+                    throw new IOException("An XDVDFS directory contains a cyclic or duplicate node link.");
+                }
                 if (--budget[0] < 0) throw new IOException("The XDVDFS directory contains too many entries.");
 
                 int left = u16le(table, node);
