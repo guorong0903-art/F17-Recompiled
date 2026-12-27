@@ -870,7 +870,7 @@ public class MainActivity extends Activity {
                 }
                 showPage("home");
                 info("FIFA 17 image verified",
-                        candidateName + "\\nFIFA 17 XEX metadata verified. The new image is now active.");
+                        candidateName + "\nFIFA 17 XEX metadata verified. The new image is now active.");
             });
         });
     }
