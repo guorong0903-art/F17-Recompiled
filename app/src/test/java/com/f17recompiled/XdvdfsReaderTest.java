@@ -33,6 +33,37 @@ public class XdvdfsReaderTest {
         } finally { image.delete(); }
     }
 
+    @Test public void rejectsSiblingLinkOutsideDirectoryTable() throws Exception {
+        File image = syntheticImage();
+        try (RandomAccessFile file = new RandomAccessFile(image, "rw")) {
+            file.seek(33L * S + 2);
+            file.write(0xFF);
+            file.write(0xFF);
+            try {
+                XdvdfsReader.scan(file.getChannel(), file.length());
+                fail("Expected invalid sibling link to be rejected");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("XDVDFS"));
+            }
+        } finally { image.delete(); }
+    }
+
+    @Test public void rejectsCyclicDirectoryNodeLinks() throws Exception {
+        File image = syntheticImage();
+        try (RandomAccessFile file = new RandomAccessFile(image, "rw")) {
+            // The second node in DATA points to itself through its right link.
+            file.seek(34L * S + 64 + 2);
+            file.write(16);
+            file.write(0);
+            try {
+                XdvdfsReader.scan(file.getChannel(), file.length());
+                fail("Expected cyclic node link to be rejected");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("XDVDFS"));
+            }
+        } finally { image.delete(); }
+    }
+
     @Test public void rejectsImageWithoutXdvdfsDescriptor() throws Exception {
         File image = File.createTempFile("f17-no-xdvdfs-", ".iso");
         try (RandomAccessFile file = new RandomAccessFile(image, "rw")) {
