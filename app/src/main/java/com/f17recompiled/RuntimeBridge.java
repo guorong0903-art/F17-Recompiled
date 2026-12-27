@@ -55,7 +55,7 @@ public final class RuntimeBridge {
         if (!isReady(activity) || uri == null) return false;
         ParcelFileDescriptor pfd = null;
         try {
-            pfd = activity.getContentResolver().openFileDescriptor(uri, "r");
+            pfd = GameImageAccess.open(activity, uri);
             if (pfd == null) return false;
             String target = "/proc/self/fd/" + pfd.getFd();
             if (!new File(target).canRead()) { pfd.close(); return false; }
