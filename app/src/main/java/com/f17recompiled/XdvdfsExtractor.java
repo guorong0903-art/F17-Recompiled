@@ -148,6 +148,9 @@ public final class XdvdfsExtractor {
                     verifyDestination(resolver, finalDocument, entry.size, sourceHash, entry.path);
                     sha256ByPath.put(entry.path, sourceHash);
                 } catch (IOException error) {
+                    if (finalDocument != null) {
+                        try { DocumentsContract.deleteDocument(resolver, finalDocument); } catch (Exception ignored) {}
+                    }
                     if (partial != null) {
                         try { DocumentsContract.deleteDocument(resolver, partial); } catch (Exception ignored) {}
                     }
