@@ -106,7 +106,9 @@ public final class XdvdfsReader {
                 throw new IOException("An XDVDFS directory points outside the image or exceeds safety limits.");
             }
             String directoryKey = task.offset + ":" + task.size;
-            if (!visitedDirectories.add(directoryKey)) continue;
+            if (!visitedDirectories.add(directoryKey)) {
+                throw new IOException("An XDVDFS directory tree references the same directory table more than once.");
+            }
 
             byte[] table = read(channel, task.offset, (int) task.size);
             ArrayDeque<Integer> nodes = new ArrayDeque<>();
