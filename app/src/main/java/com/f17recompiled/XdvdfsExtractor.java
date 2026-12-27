@@ -6,7 +6,6 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
-import android.provider.OpenableColumns;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -18,7 +17,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -113,7 +111,13 @@ public final class XdvdfsExtractor {
                         copyExtent(channel, entry.offset, entry.size, output, completed,
                                 totalBytes, entry.path, listener);
                     }
-                    Uri renamed = DocumentsContract.renameDocument(resolver, partial, safeName);
+                    Uri renamed = null;
+                    try {
+                        renamed = DocumentsContract.renameDocument(resolver, partial, safeName);
+                    } catch (Exception renameUnsupported) {
+                        // Some SAF providers do not implement rename. Fall back to a
+                        // second streamed copy, then remove the temporary document.
+                    }
                     if (renamed == null) {
                         Uri finalFile = DocumentsContract.createDocument(resolver, parent,
                                 "application/octet-stream", safeName);
@@ -180,16 +184,46 @@ public final class XdvdfsExtractor {
             String key = current.toString();
             Uri found = known.get(key);
             if (found == null) {
-                String name = uniqueName(resolver, treeUri, parent, part);
-                found = DocumentsContract.createDocument(resolver, parent,
-                        DocumentsContract.Document.MIME_TYPE_DIR, name);
-                if (found == null) throw new IOException("Cannot create destination folder: " + key);
+                found = findExistingDirectory(resolver, treeUri, parent, part);
+                if (found == null) {
+                    String name = uniqueName(resolver, treeUri, parent, part);
+                    found = DocumentsContract.createDocument(resolver, parent,
+                            DocumentsContract.Document.MIME_TYPE_DIR, name);
+                    if (found == null) throw new IOException("Cannot create destination folder: " + key);
+                }
                 known.put(key, found);
             }
             parent = found;
         }
         known.put(path, parent);
         return parent;
+    }
+
+    private static Uri findExistingDirectory(ContentResolver resolver, Uri treeUri,
+                                              Uri parent, String requestedName) throws IOException {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                treeUri, DocumentsContract.getDocumentId(parent));
+        String[] projection = {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+        };
+        try (Cursor cursor = resolver.query(children, projection, null, null, null)) {
+            if (cursor == null) return null;
+            int idColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+            int nameColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+            int mimeColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+            while (cursor.moveToNext()) {
+                if (idColumn >= 0 && nameColumn >= 0 && mimeColumn >= 0
+                        && requestedName.equals(cursor.getString(nameColumn))
+                        && DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(mimeColumn))) {
+                    return DocumentsContract.buildDocumentUriUsingTree(treeUri, cursor.getString(idColumn));
+                }
+            }
+            return null;
+        } catch (RuntimeException error) {
+            throw new IOException("Cannot inspect the selected destination folder.", error);
+        }
     }
 
     private static String uniqueName(ContentResolver resolver, Uri treeUri,
