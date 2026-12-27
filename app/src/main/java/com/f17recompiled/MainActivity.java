@@ -812,11 +812,6 @@ public class MainActivity extends Activity {
             String failure = null;
             try {
                 XdvdfsReader.Image image = XdvdfsExtractor.scan(getApplicationContext(), isoUri);
-                long total = 0;
-                for (XdvdfsReader.Entry entry : image.entries) {
-                    if (!entry.directory) total += entry.size;
-                }
-                final long expected = total;
                 runOnUiThread(() -> {
                     progress.setMax(1000);
                     progress.setMessage("Found " + image.entries.size() + " filesystem entries. Preparing extraction…");
