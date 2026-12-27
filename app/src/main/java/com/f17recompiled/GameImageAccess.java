@@ -14,6 +14,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 /**
  * Supplies a seekable regular-file descriptor to the verifier and native runtime.
@@ -59,7 +62,7 @@ public final class GameImageAccess {
         if (!directory.exists() && !directory.mkdirs()) {
             throw new IOException("Cannot create private game-image storage.");
         }
-        String key = Integer.toHexString(uri.toString().hashCode());
+        String key = stableKey(uri);
         File destination = new File(directory, "image-" + key + ".iso");
         File temporary = new File(directory, "image-" + key + ".partial");
         long reportedSize = querySize(context, uri);
@@ -107,6 +110,18 @@ public final class GameImageAccess {
         }
     }
 
+    private static String stableKey(Uri uri) throws IOException {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(uri.toString().getBytes(StandardCharsets.UTF_8));
+            StringBuilder key = new StringBuilder(digest.length * 2);
+            for (byte value : digest) key.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+            return key.toString();
+        } catch (NoSuchAlgorithmException error) {
+            throw new IOException("SHA-256 is unavailable on this Android device.", error);
+        }
+    }
+
     private static long querySize(Context context, Uri uri) {
         try (Cursor cursor = context.getContentResolver().query(
                 uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
@@ -121,7 +136,8 @@ public final class GameImageAccess {
     public static void forget(Context context, Uri uri) {
         if (context == null || uri == null) return;
         File directory = new File(context.getFilesDir(), "game-images");
-        String key = Integer.toHexString(uri.toString().hashCode());
+        final String key;
+        try { key = stableKey(uri); } catch (IOException ignored) { return; }
         File image = new File(directory, "image-" + key + ".iso");
         File partial = new File(directory, "image-" + key + ".partial");
         //noinspection ResultOfMethodCallIgnored
