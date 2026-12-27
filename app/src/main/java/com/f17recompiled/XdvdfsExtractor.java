@@ -22,6 +22,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 /** Streams XDVDFS file extents from a read-only image into a user-selected SAF folder. */
 public final class XdvdfsExtractor {
@@ -95,6 +97,7 @@ public final class XdvdfsExtractor {
 
             long completed = 0;
             int completedFiles = 0;
+            Map<String, String> sha256ByPath = new HashMap<>();
             for (XdvdfsReader.Entry entry : files) {
                 int slash = entry.path.lastIndexOf('/');
                 String parentPath = slash < 0 ? "" : entry.path.substring(0, slash);
@@ -111,8 +114,8 @@ public final class XdvdfsExtractor {
                     if (partial == null) throw new IOException("The destination provider could not create a temporary file.");
                     try (OutputStream output = resolver.openOutputStream(partial, "w")) {
                         if (output == null) throw new FileNotFoundException("Cannot write to the selected destination.");
-                        copyExtent(channel, entry.offset, entry.size, output, completed,
-                                totalBytes, entry.path, listener);
+                        sha256ByPath.put(entry.path, copyExtent(channel, entry.offset, entry.size, output, completed,
+                                totalBytes, entry.path, listener));
                     }
                     Uri renamed = null;
                     try {
@@ -147,7 +150,10 @@ public final class XdvdfsExtractor {
                 completedFiles++;
                 if (listener != null) listener.onProgress(completed, totalBytes, entry.path);
             }
-            writeManifest(resolver, treeUri, root, image, completedFiles, directoryCount, completed);
+            if (completedFiles != files.size() || completed != totalBytes) {
+                throw new IOException("Extraction totals do not match the scanned XDVDFS inventory.");
+            }
+            writeManifest(resolver, treeUri, root, image, completedFiles, directoryCount, completed, sha256ByPath);
             return new Result(completedFiles, directoryCount, completed, image.partitionOffset);
         }
     }
@@ -155,7 +161,8 @@ public final class XdvdfsExtractor {
     /** Writes a completion manifest only after every regular file was copied. */
     private static void writeManifest(ContentResolver resolver, Uri treeUri, Uri root,
                                        XdvdfsReader.Image image, int fileCount,
-                                       int directoryCount, long bytes) throws IOException {
+                                       int directoryCount, long bytes,
+                                       Map<String, String> sha256ByPath) throws IOException {
         String name = uniqueName(resolver, treeUri, root, "FIFA17_XDVDFS_MANIFEST.txt");
         Uri document = DocumentsContract.createDocument(resolver, root, "text/plain", name);
         if (document == null) throw new IOException("All game files were copied, but the extraction manifest could not be created.");
@@ -163,15 +170,19 @@ public final class XdvdfsExtractor {
             if (output == null) throw new IOException("Cannot write the extraction manifest.");
             BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(output, StandardCharsets.UTF_8));
             writer.write("FIFA 17 XDVDFS extraction manifest\n");
+            writer.write("Status: COMPLETE - all enumerated regular file payloads copied\n");
+            writer.write("Scope: XDVDFS-visible files only; proprietary containers remain byte-for-byte raw\n");
             writer.write("Format: Xbox 360 XDVDFS file-tree copy\n");
             writer.write("Partition offset: " + image.partitionOffset + "\n");
             writer.write("Regular files copied: " + fileCount + "\n");
             writer.write("Directories found: " + directoryCount + "\n");
             writer.write("Payload bytes copied: " + bytes + "\n");
-            writer.write("\nEntries (type | size | image offset | path)\n");
+            writer.write("\nEntries (type | size | image offset | SHA-256 | path)\n");
             for (XdvdfsReader.Entry entry : image.entries) {
+                String hash = entry.directory ? "-" : sha256ByPath.get(entry.path);
+                if (!entry.directory && hash == null) throw new IOException("Missing SHA-256 for " + entry.path);
                 writer.write((entry.directory ? "DIR" : "FILE") + " | " + entry.size
-                        + " | " + entry.offset + " | " + entry.path + "\n");
+                        + " | " + entry.offset + " | " + hash + " | " + entry.path + "\n");
             }
             writer.flush();
         } catch (IOException error) {
@@ -180,11 +191,14 @@ public final class XdvdfsExtractor {
         }
     }
 
-    private static void copyExtent(FileChannel channel, long offset, long size,
+    private static String copyExtent(FileChannel channel, long offset, long size,
                                    OutputStream output, long priorBytes, long totalBytes,
                                    String path, ProgressListener listener) throws IOException {
         ByteBuffer buffer = ByteBuffer.allocateDirect(BUFFER_SIZE);
         byte[] transfer = new byte[BUFFER_SIZE];
+        MessageDigest digest;
+        try { digest = MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException impossible) { throw new IOException("SHA-256 is unavailable.", impossible); }
         long remaining = size;
         long position = offset;
         while (remaining > 0) {
@@ -195,12 +209,16 @@ public final class XdvdfsExtractor {
             buffer.flip();
             buffer.get(transfer, 0, read);
             output.write(transfer, 0, read);
+            digest.update(transfer, 0, read);
             position += read;
             remaining -= read;
             if (listener != null) listener.onProgress(priorBytes + size - remaining,
                     totalBytes, path);
         }
         output.flush();
+        StringBuilder hex = new StringBuilder(64);
+        for (byte value : digest.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+        return hex.toString();
     }
 
     private static Uri ensureDirectory(ContentResolver resolver, Uri treeUri, Uri root,
