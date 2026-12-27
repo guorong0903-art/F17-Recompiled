@@ -209,7 +209,6 @@ NEW_HID_FACTORY = """    Factory<hid::InputDriver, ui::Window*, size_t> factory;
 #endif  // !XE_PLATFORM_ANDROID"""
 
 EMULATOR_SOURCE = XENIA / "src" / "xenia" / "emulator.cc"
-JNI_SOURCE = XEO / "app" / "src" / "main" / "cpp" / "jni" / "windowed_app_jni.cc"
 WINDOWED_CONTEXT_SOURCE = XEO / "patches" / "ui" / "windowed_app_context_android.cc"
 
 XAM_INFO_SOURCE = XENIA / "src" / "xenia" / "kernel" / "xam" / "xam_info.cc"
