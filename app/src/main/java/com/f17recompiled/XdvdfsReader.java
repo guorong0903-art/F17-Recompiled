@@ -169,7 +169,7 @@ public final class XdvdfsReader {
     private static String decodeName(byte[] bytes, int offset, int length) throws IOException {
         for (int i = 0; i < length; i++) {
             int c = bytes[offset + i] & 0xFF;
-            if (c == 0 || c == '/' || c == '\\\\' || c < 0x20 || c == 0x7F) {
+            if (c == 0 || c == '/' || c == '\\' || c < 0x20 || c == 0x7F) {
                 throw new IOException("An XDVDFS entry contains an unsafe filename.");
             }
         }
