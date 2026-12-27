@@ -24,8 +24,10 @@ After each source file is streamed, the extractor records its SHA-256 digest in
 offset. It then reopens the finalized destination document and checks both its
 byte length and SHA-256 against the source digest. A file that fails read-back
 verification is rejected and its incomplete destination document is removed.
-The manifest is marked COMPLETE only after all enumerated regular files pass
-this check and the aggregate file/byte totals match the scan.
+The manifest begins with an INCOMPLETE status and receives its final
+COMPLETE marker only after all entries are written, all enumerated regular files
+pass destination read-back verification, and aggregate file/byte totals match
+the scan.
 
 ## What extraction does and does not mean
 
