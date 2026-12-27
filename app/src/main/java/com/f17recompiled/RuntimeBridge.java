@@ -29,7 +29,7 @@ public final class RuntimeBridge {
         File lib = new File(context.getApplicationInfo().nativeLibraryDir, "libxeo.so");
         return (!lib.isFile() || lib.length() == 0)
                 ? "The Xenia native runtime is missing from this APK build."
-                : "ARM64/Vulkan requirements and the native library file are present; native initialization is checked at launch.";
+                : "Basic ARM64/Vulkan-version checks passed and the native library is present; device-specific Vulkan features and graphics initialization are still checked by Xeo at launch.";
     }
     private static boolean hasArm64() {
         for (String abi : Build.SUPPORTED_ABIS) if ("arm64-v8a".equals(abi)) return true;
