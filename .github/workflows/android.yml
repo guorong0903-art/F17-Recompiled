@@ -6,7 +6,7 @@ on:
     branches: [main]
   workflow_dispatch:
 concurrency:
-  group: f17-android-${{ github.ref }}
+  group: f17-android-v2-${{ github.ref }}
   # Keep the latest ARM64 build queued instead of cancelling an in-flight build.
   # This makes build results reproducible when several commits land quickly.
   cancel-in-progress: false
