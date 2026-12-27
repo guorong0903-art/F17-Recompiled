@@ -1,0 +1,217 @@
+package com.f17recompiled;
+
+import android.content.ContentResolver;
+import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/** Streams XDVDFS file extents from a read-only image into a user-selected SAF folder. */
+public final class XdvdfsExtractor {
+    private static final int BUFFER_SIZE = 1024 * 1024;
+
+    public interface ProgressListener {
+        void onProgress(long completedBytes, long totalBytes, String currentPath);
+    }
+
+    public static final class Result {
+        public final int files;
+        public final int directories;
+        public final long bytes;
+        public final long partitionOffset;
+
+        Result(int files, int directories, long bytes, long partitionOffset) {
+            this.files = files;
+            this.directories = directories;
+            this.bytes = bytes;
+            this.partitionOffset = partitionOffset;
+        }
+    }
+
+    private XdvdfsExtractor() {}
+
+    public static XdvdfsReader.Image scan(Context context, Uri imageUri) throws IOException {
+        try (ParcelFileDescriptor descriptor = GameImageAccess.open(context, imageUri);
+             FileChannel channel = new java.io.FileInputStream(descriptor.getFileDescriptor()).getChannel()) {
+            return XdvdfsReader.scan(channel, channel.size());
+        }
+    }
+
+    /**
+     * Extracts only regular file payloads. The ISO is never modified. Existing
+     * destination files are preserved; collisions receive a numbered filename.
+     */
+    public static Result extract(Context context, Uri imageUri, Uri treeUri,
+                                 ProgressListener listener) throws IOException {
+        if (context == null || imageUri == null || treeUri == null) {
+            throw new IOException("Choose both a game image and an output folder.");
+        }
+        ContentResolver resolver = context.getContentResolver();
+        if (!DocumentsContract.isTreeUri(treeUri)) {
+            throw new IOException("The selected destination is not a folder.");
+        }
+
+        try (ParcelFileDescriptor descriptor = GameImageAccess.open(context, imageUri);
+             FileChannel channel = new java.io.FileInputStream(descriptor.getFileDescriptor()).getChannel()) {
+            long imageLength = channel.size();
+            XdvdfsReader.Image image = XdvdfsReader.scan(channel, imageLength);
+            Uri root = DocumentsContract.buildDocumentUriUsingTree(
+                    treeUri, DocumentsContract.getTreeDocumentId(treeUri));
+            Map<String, Uri> directories = new HashMap<>();
+            directories.put("", root);
+
+            List<XdvdfsReader.Entry> files = new ArrayList<>();
+            int directoryCount = 0;
+            long totalBytes = 0;
+            for (XdvdfsReader.Entry entry : image.entries) {
+                if (entry.directory) {
+                    ensureDirectory(resolver, treeUri, root, directories, entry.path);
+                    directoryCount++;
+                } else {
+                    files.add(entry);
+                    if (entry.size > Long.MAX_VALUE - totalBytes) {
+                        throw new IOException("The total extracted size is too large.");
+                    }
+                    totalBytes += entry.size;
+                }
+            }
+
+            long completed = 0;
+            int completedFiles = 0;
+            for (XdvdfsReader.Entry entry : files) {
+                int slash = entry.path.lastIndexOf('/');
+                String parentPath = slash < 0 ? "" : entry.path.substring(0, slash);
+                String fileName = slash < 0 ? entry.path : entry.path.substring(slash + 1);
+                Uri parent = directories.get(parentPath);
+                if (parent == null) {
+                    parent = ensureDirectory(resolver, treeUri, root, directories, parentPath);
+                }
+                String safeName = uniqueName(resolver, treeUri, parent, fileName);
+                Uri partial = null;
+                try {
+                    partial = DocumentsContract.createDocument(resolver, parent,
+                            "application/octet-stream", "." + safeName + ".f17-partial");
+                    if (partial == null) throw new IOException("The destination provider could not create a temporary file.");
+                    try (OutputStream output = resolver.openOutputStream(partial, "w")) {
+                        if (output == null) throw new FileNotFoundException("Cannot write to the selected destination.");
+                        copyExtent(channel, entry.offset, entry.size, output, completed,
+                                totalBytes, entry.path, listener);
+                    }
+                    Uri renamed = DocumentsContract.renameDocument(resolver, partial, safeName);
+                    if (renamed == null) {
+                        Uri finalFile = DocumentsContract.createDocument(resolver, parent,
+                                "application/octet-stream", safeName);
+                        if (finalFile == null) throw new IOException("The destination provider cannot finalize the extracted file.");
+                        try (InputStream input = resolver.openInputStream(partial);
+                             OutputStream output = resolver.openOutputStream(finalFile, "w")) {
+                            if (input == null || output == null) throw new IOException("Cannot finalize the extracted file.");
+                            byte[] buffer = new byte[BUFFER_SIZE];
+                            int n;
+                            while ((n = input.read(buffer)) != -1) output.write(buffer, 0, n);
+                        } catch (IOException error) {
+                            try { DocumentsContract.deleteDocument(resolver, finalFile); } catch (Exception ignored) {}
+                            throw error;
+                        }
+                        DocumentsContract.deleteDocument(resolver, partial);
+                    }
+                } catch (IOException error) {
+                    if (partial != null) {
+                        try { DocumentsContract.deleteDocument(resolver, partial); } catch (Exception ignored) {}
+                    }
+                    throw new IOException("Could not extract " + entry.path + ": " + error.getMessage(), error);
+                }
+                completed += entry.size;
+                completedFiles++;
+                if (listener != null) listener.onProgress(completed, totalBytes, entry.path);
+            }
+            return new Result(completedFiles, directoryCount, completed, image.partitionOffset);
+        }
+    }
+
+    private static void copyExtent(FileChannel channel, long offset, long size,
+                                   OutputStream output, long priorBytes, long totalBytes,
+                                   String path, ProgressListener listener) throws IOException {
+        ByteBuffer buffer = ByteBuffer.allocateDirect(BUFFER_SIZE);
+        byte[] transfer = new byte[BUFFER_SIZE];
+        long remaining = size;
+        long position = offset;
+        while (remaining > 0) {
+            buffer.clear();
+            buffer.limit((int) Math.min(buffer.capacity(), remaining));
+            int read = channel.read(buffer, position);
+            if (read <= 0) throw new IOException("Unexpected end of the game image.");
+            buffer.flip();
+            buffer.get(transfer, 0, read);
+            output.write(transfer, 0, read);
+            position += read;
+            remaining -= read;
+            if (listener != null) listener.onProgress(priorBytes + size - remaining,
+                    totalBytes, path);
+        }
+        output.flush();
+    }
+
+    private static Uri ensureDirectory(ContentResolver resolver, Uri treeUri, Uri root,
+                                       Map<String, Uri> known, String path) throws IOException {
+        if (known.containsKey(path)) return known.get(path);
+        String[] parts = path.split("/");
+        StringBuilder current = new StringBuilder();
+        Uri parent = root;
+        for (String part : parts) {
+            if (part.isEmpty()) continue;
+            if (current.length() > 0) current.append('/');
+            current.append(part);
+            String key = current.toString();
+            Uri found = known.get(key);
+            if (found == null) {
+                String name = uniqueName(resolver, treeUri, parent, part);
+                found = DocumentsContract.createDocument(resolver, parent,
+                        DocumentsContract.Document.MIME_TYPE_DIR, name);
+                if (found == null) throw new IOException("Cannot create destination folder: " + key);
+                known.put(key, found);
+            }
+            parent = found;
+        }
+        known.put(path, parent);
+        return parent;
+    }
+
+    private static String uniqueName(ContentResolver resolver, Uri treeUri,
+                                     Uri parent, String requested) throws IOException {
+        Set<String> names = new HashSet<>();
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                treeUri, DocumentsContract.getDocumentId(parent));
+        String[] projection = {DocumentsContract.Document.COLUMN_DISPLAY_NAME};
+        try (Cursor cursor = resolver.query(children, projection, null, null, null)) {
+            if (cursor != null) {
+                int column = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                while (column >= 0 && cursor.moveToNext()) names.add(cursor.getString(column));
+            }
+        }
+        if (!names.contains(requested)) return requested;
+        int dot = requested.lastIndexOf('.');
+        String stem = dot > 0 ? requested.substring(0, dot) : requested;
+        String extension = dot > 0 ? requested.substring(dot) : "";
+        for (int suffix = 2; suffix < 100000; suffix++) {
+            String candidate = stem + " (" + suffix + ")" + extension;
+            if (!names.contains(candidate)) return candidate;
+        }
+        throw new IOException("Too many files with the same name: " + requested);
+    }
+}
