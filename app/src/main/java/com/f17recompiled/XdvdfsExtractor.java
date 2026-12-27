@@ -11,6 +11,9 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.BufferedWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.util.ArrayList;
@@ -144,7 +147,36 @@ public final class XdvdfsExtractor {
                 completedFiles++;
                 if (listener != null) listener.onProgress(completed, totalBytes, entry.path);
             }
+            writeManifest(resolver, treeUri, root, image, completedFiles, directoryCount, completed);
             return new Result(completedFiles, directoryCount, completed, image.partitionOffset);
+        }
+    }
+
+    /** Writes a completion manifest only after every regular file was copied. */
+    private static void writeManifest(ContentResolver resolver, Uri treeUri, Uri root,
+                                       XdvdfsReader.Image image, int fileCount,
+                                       int directoryCount, long bytes) throws IOException {
+        String name = uniqueName(resolver, treeUri, root, "FIFA17_XDVDFS_MANIFEST.txt");
+        Uri document = DocumentsContract.createDocument(resolver, root, "text/plain", name);
+        if (document == null) throw new IOException("All game files were copied, but the extraction manifest could not be created.");
+        try (OutputStream output = resolver.openOutputStream(document, "w")) {
+            if (output == null) throw new IOException("Cannot write the extraction manifest.");
+            BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(output, StandardCharsets.UTF_8));
+            writer.write("FIFA 17 XDVDFS extraction manifest\n");
+            writer.write("Format: Xbox 360 XDVDFS file-tree copy\n");
+            writer.write("Partition offset: " + image.partitionOffset + "\n");
+            writer.write("Regular files copied: " + fileCount + "\n");
+            writer.write("Directories found: " + directoryCount + "\n");
+            writer.write("Payload bytes copied: " + bytes + "\n");
+            writer.write("\nEntries (type | size | image offset | path)\n");
+            for (XdvdfsReader.Entry entry : image.entries) {
+                writer.write((entry.directory ? "DIR" : "FILE") + " | " + entry.size
+                        + " | " + entry.offset + " | " + entry.path + "\n");
+            }
+            writer.flush();
+        } catch (IOException error) {
+            try { DocumentsContract.deleteDocument(resolver, document); } catch (Exception ignored) {}
+            throw error;
         }
     }
 
