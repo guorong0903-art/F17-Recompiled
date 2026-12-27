@@ -82,6 +82,9 @@ public class MainActivity extends Activity {
     }
     @Override public void onResume() {
         super.onResume();
+        // EmulatorActivity has finished when MainActivity resumes. Release the
+        // retained ISO descriptor only now, after Xenia no longer needs it.
+        RuntimeBridge.closeGameFile();
         if (prefs != null && host != null) {
             Uri beforeUri = isoUri;
             boolean beforeAccess = isoAccessValid;
@@ -92,6 +95,8 @@ public class MainActivity extends Activity {
         }
     }
     @Override protected void onDestroy() {
+        // Fallback cleanup for activity teardown outside the normal return path.
+        RuntimeBridge.closeGameFile();
         isoExecutor.shutdownNow();
         modExecutor.shutdownNow();
         if (modImportDialog != null) {
