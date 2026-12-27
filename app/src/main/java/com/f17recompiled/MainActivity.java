@@ -2,6 +2,7 @@ package com.f17recompiled;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.ClipboardManager;
@@ -16,6 +17,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.provider.DocumentsContract;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
@@ -59,7 +61,7 @@ public class MainActivity extends Activity {
     private final ExecutorService isoExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService modExecutor = Executors.newSingleThreadExecutor();
     private AlertDialog modImportDialog;
-    private static final int PICK_ISO = 1, PICK_MODS = 2, PICK_PROFILE = 3, PICK_DRIVER_PACKAGE = 4;
+    private static final int PICK_ISO = 1, PICK_MODS = 2, PICK_PROFILE = 3, PICK_DRIVER_PACKAGE = 4, PICK_EXTRACT_FOLDER = 5;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -736,6 +738,122 @@ public class MainActivity extends Activity {
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(i,PICK_ISO);
     }
+    private void pickExtractionFolder() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, PICK_EXTRACT_FOLDER);
+    }
+
+    private void saveExtractionFolder(Uri treeUri, int flags) {
+        int grants = flags & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        try {
+            getContentResolver().takePersistableUriPermission(treeUri, grants);
+            prefs.edit().putString("extraction_tree_uri", treeUri.toString()).apply();
+            info("Extraction folder selected", "Game files will be copied into the selected folder. Existing files will not be overwritten.");
+        } catch (SecurityException error) {
+            info("Folder access failed", "Android did not grant persistent access to this folder. Please choose it again.");
+        }
+        showPage("library");
+    }
+
+    private Uri savedExtractionFolder() {
+        String value = prefs.getString("extraction_tree_uri", null);
+        if (value == null) return null;
+        try {
+            Uri uri = Uri.parse(value);
+            for (android.content.UriPermission permission : getContentResolver().getPersistedUriPermissions()) {
+                if (uri.equals(permission.getUri()) && permission.isReadPermission()
+                        && permission.isWritePermission()) return uri;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private String extractionFolderLabel() {
+        Uri tree = savedExtractionFolder();
+        if (tree == null) return "Folder access unavailable · choose again";
+        try {
+            Uri document = DocumentsContract.buildDocumentUriUsingTree(
+                    tree, DocumentsContract.getTreeDocumentId(tree));
+            try (Cursor cursor = getContentResolver().query(document,
+                    new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (column >= 0) return cursor.getString(column);
+                }
+            }
+        } catch (Exception ignored) {}
+        return "Selected Android folder";
+    }
+
+    private void extractGameFiles() {
+        if (isoUri == null || !isoAccessValid || isoRegion != RuntimeBridge.Region.FIFA17) {
+            info("FIFA 17 image required", "Import and verify your legally obtained FIFA 17 Xbox 360 image first.");
+            return;
+        }
+        Uri destination = savedExtractionFolder();
+        if (destination == null) {
+            info("Choose an extraction folder", "Select a writable folder on your device before extracting game files.");
+            pickExtractionFolder();
+            return;
+        }
+        ProgressDialog progress = new ProgressDialog(this);
+        progress.setTitle("Extracting FIFA 17 game files");
+        progress.setMessage("Scanning the XDVDFS directory…");
+        progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+        progress.setIndeterminate(false);
+        progress.setProgress(0);
+        progress.setCancelable(false);
+        progress.show();
+        modExecutor.execute(() -> {
+            XdvdfsExtractor.Result result = null;
+            String failure = null;
+            try {
+                XdvdfsReader.Image image = XdvdfsExtractor.scan(getApplicationContext(), isoUri);
+                long total = 0;
+                for (XdvdfsReader.Entry entry : image.entries) {
+                    if (!entry.directory) total += entry.size;
+                }
+                final long expected = total;
+                runOnUiThread(() -> {
+                    progress.setMax(1000);
+                    progress.setMessage("Found " + image.entries.size() + " filesystem entries. Preparing extraction…");
+                });
+                result = XdvdfsExtractor.extract(getApplicationContext(), isoUri, destination,
+                        (completed, totalBytes, currentPath) -> runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            int value = totalBytes <= 0 ? 1000 : (int) Math.min(1000, completed * 1000L / totalBytes);
+                            progress.setProgress(value);
+                            progress.setMessage(currentPath);
+                        }));
+            } catch (Exception error) {
+                failure = error.getMessage() == null ? "The game files could not be extracted." : error.getMessage();
+            }
+            XdvdfsExtractor.Result completed = result;
+            String errorText = failure;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                progress.dismiss();
+                if (completed != null) {
+                    info("Game files extracted", completed.files + " files and " + completed.directories
+                            + " directories copied (" + formatBytes(completed.bytes) + "). The original ISO was not changed.");
+                } else {
+                    info("Extraction stopped", errorText == null ? "No files were extracted." : errorText);
+                }
+                showPage("library");
+            });
+        });
+    }
+
+    private String formatBytes(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024L * 1024L) return String.format(Locale.ROOT, "%.1f KiB", bytes / 1024.0);
+        if (bytes < 1024L * 1024L * 1024L) return String.format(Locale.ROOT, "%.1f MiB", bytes / (1024.0 * 1024.0));
+        return String.format(Locale.ROOT, "%.2f GiB", bytes / (1024.0 * 1024.0 * 1024.0));
+    }
+
     private void pickMods() {
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -785,6 +903,7 @@ public class MainActivity extends Activity {
         else if(request==PICK_MODS) importMods(data);
         else if(request==PICK_PROFILE&&data.getData()!=null) importProfile(data.getData());
         else if(request==PICK_DRIVER_PACKAGE&&data.getData()!=null) importDriverPackage(data.getData());
+        else if(request==PICK_EXTRACT_FOLDER&&data.getData()!=null) saveExtractionFolder(data.getData(),data.getFlags());
     }
     private void importIso(Uri uri,int flags) {
         String name=displayName(uri);
