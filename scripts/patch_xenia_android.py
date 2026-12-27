@@ -606,6 +606,11 @@ def main() -> None:
         fail("Late duplicate launch-argument parsing remains in the JNI shim.")
     jni_text = jni_text.replace('#include "xenia/base/cvar.h"\n', "")
     jni_text = jni_text.replace(
+        "    jobject cvarBundle) {",
+        "    jobject /*cvarBundle*/) {",
+        1
+    )
+    jni_text = jni_text.replace(
         "  // JniActivityInitializeWindowedAppOnCreate internally calls\n"
         "  // InitializeAndroidAppFromMainThread with the cvarBundle so all cvars\n"
         "  // (including \"target\" and \"target_trace_file\") are parsed before\n"
