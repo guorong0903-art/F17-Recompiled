@@ -95,8 +95,9 @@ public class MainActivity extends Activity {
         }
     }
     @Override protected void onDestroy() {
-        // Fallback cleanup for activity teardown outside the normal return path.
-        RuntimeBridge.closeGameFile();
+        // Do not close the ISO descriptor here: Android may destroy this
+        // background activity while EmulatorActivity is still using the file.
+        // The descriptor is released when MainActivity resumes after the game.
         isoExecutor.shutdownNow();
         modExecutor.shutdownNow();
         if (modImportDialog != null) {
