@@ -19,6 +19,13 @@ It uses a bounded directory parser and positional reads; it does not load the
 whole image or whole file payloads into memory. SAF providers without document
 rename support use a second streamed copy to finalize a temporary file.
 
+After each source file is streamed, the extractor records its SHA-256 digest in
+`FIFA17_XDVDFS_MANIFEST.txt`, alongside the path, byte length, and source image
+offset. The manifest is marked COMPLETE only after all enumerated regular files
+have been copied and the aggregate file/byte totals match the scan. These hashes
+are calculated from bytes read from the source image during copying; they are
+not yet a second-pass read-back verification of the destination provider.
+
 ## What extraction does and does not mean
 
 This stage copies the files exposed by the XDVDFS filesystem. It does not yet
