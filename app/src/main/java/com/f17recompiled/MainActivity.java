@@ -52,6 +52,10 @@ public class MainActivity extends Activity {
     private boolean isoAccessValid;
     private boolean isoCheckRunning;
     private boolean autoLaunchPending;
+    // A candidate image is kept separate from the active game until its XEX
+    // metadata has been verified as FIFA 17.
+    private Uri pendingIsoImportUri;
+    private int isoImportGeneration;
     private final ExecutorService isoExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService modExecutor = Executors.newSingleThreadExecutor();
     private AlertDialog modImportDialog;
@@ -98,6 +102,12 @@ public class MainActivity extends Activity {
         // Do not close the ISO descriptor here: Android may destroy this
         // background activity while EmulatorActivity is still using the file.
         // The descriptor is released when MainActivity resumes after the game.
+        isoImportGeneration++;
+        if (pendingIsoImportUri != null
+                && (isoUri == null || !pendingIsoImportUri.equals(isoUri))) {
+            releaseIsoGrant(pendingIsoImportUri);
+            pendingIsoImportUri = null;
+        }
         isoExecutor.shutdownNow();
         modExecutor.shutdownNow();
         if (modImportDialog != null) {
@@ -800,12 +810,8 @@ public class MainActivity extends Activity {
             }
         }
         if (!persisted || !readable(uri)) {
-            if (persisted) {
-                try {
-                    getContentResolver().releasePersistableUriPermission(uri, readGrant);
-                } catch (SecurityException ignored) {
-                    // The provider may have revoked the grant while validation ran.
-                }
+            if (persisted && (isoUri == null || !isoUri.equals(uri))) {
+                releaseIsoGrant(uri);
             }
             info("File access failed",
                     "F17 could not retain permanent read access to this ISO. "
@@ -814,25 +820,69 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // The new selection is durable and readable; release the previous
-        // document grant so repeated ISO changes do not accumulate permissions.
-        if (isoUri != null && !isoUri.equals(uri)) {
-            GameImageAccess.forget(getApplicationContext(), isoUri);
-            try {
-                getContentResolver().releasePersistableUriPermission(
-                        isoUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (SecurityException ignored) {
-                // The old document may already have revoked its grant.
-            }
+        // Do not replace the active image yet. Keep its URI and permission
+        // intact until the candidate's actual FIFA 17 XEX metadata is checked.
+        if (pendingIsoImportUri != null && !pendingIsoImportUri.equals(uri)
+                && (isoUri == null || !pendingIsoImportUri.equals(isoUri))) {
+            releaseIsoGrant(pendingIsoImportUri);
         }
-        isoUri=uri;
-        isoName=name;
-        isoAccessValid=true;
-        isoRegion=RuntimeBridge.Region.UNKNOWN;
-        prefs.edit().putString("iso_uri",uri.toString()).putString("iso_name",name)
-                .putBoolean("last_session_started",false).putLong("iso_verified_at_ms",0L).apply();
-        showPage("home");
-        verifyIsoAsync(uri, true);
+        pendingIsoImportUri = uri;
+        final int generation = ++isoImportGeneration;
+        final String candidateName = name;
+        Toast.makeText(this,"Checking FIFA 17 game image…",Toast.LENGTH_LONG).show();
+        isoExecutor.execute(() -> {
+            RuntimeBridge.Region result = RuntimeBridge.inspectIso(getApplicationContext(),uri);
+            runOnUiThread(() -> {
+                if (generation != isoImportGeneration || !uri.equals(pendingIsoImportUri)) return;
+                pendingIsoImportUri = null;
+                if (isFinishing() || isDestroyed()) {
+                    if (isoUri == null || !isoUri.equals(uri)) releaseIsoGrant(uri);
+                    return;
+                }
+                if (result != RuntimeBridge.Region.FIFA17) {
+                    if (isoUri == null || !isoUri.equals(uri)) releaseIsoGrant(uri);
+                    showPage("home");
+                    if (result == RuntimeBridge.Region.OTHER) {
+                        info("FIFA 17 not recognized",
+                                "The selected image does not contain the FIFA 17 Xbox 360 title ID. "
+                                        + "Your previously imported game has been kept.");
+                    } else {
+                        info("ISO not verified",
+                                "F17 could not fully inspect this image. Your previously imported game has been kept.");
+                    }
+                    return;
+                }
+
+                Uri previousUri = isoUri;
+                // Commit the new image only after successful FIFA 17 verification.
+                isoUri = uri;
+                isoName = candidateName;
+                isoAccessValid = true;
+                isoRegion = RuntimeBridge.Region.FIFA17;
+                autoLaunchPending = false;
+                prefs.edit().putString("iso_uri",uri.toString()).putString("iso_name",candidateName)
+                        .putBoolean("last_session_started",false)
+                        .putLong("iso_verified_at_ms",System.currentTimeMillis()).apply();
+
+                if (previousUri != null && !previousUri.equals(uri)) {
+                    GameImageAccess.forget(getApplicationContext(),previousUri);
+                    releaseIsoGrant(previousUri);
+                }
+                showPage("home");
+                info("FIFA 17 image verified",
+                        candidateName + "\\nFIFA 17 XEX metadata verified. The new image is now active.");
+            });
+        });
+    }
+
+    private void releaseIsoGrant(Uri uri) {
+        if (uri == null) return;
+        try {
+            getContentResolver().releasePersistableUriPermission(
+                    uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) {
+            // The provider may already have revoked the document permission.
+        }
     }
     private void importMods(Intent data) {
         final List<Uri> selected = new ArrayList<>();
