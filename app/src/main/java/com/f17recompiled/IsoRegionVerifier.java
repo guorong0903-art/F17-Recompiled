@@ -47,8 +47,7 @@ public final class IsoRegionVerifier {
 
     public static Region inspect(Context context, Uri uri) {
         if (context == null || uri == null) return Region.UNKNOWN;
-        try (ParcelFileDescriptor pfd =
-                     context.getContentResolver().openFileDescriptor(uri, "r")) {
+        try (ParcelFileDescriptor pfd = GameImageAccess.open(context, uri)) {
             if (pfd == null) return Region.UNKNOWN;
             try (RandomAccessFile file = new RandomAccessFile(
                     new File("/proc/self/fd/" + pfd.getFd()), "r")) {
