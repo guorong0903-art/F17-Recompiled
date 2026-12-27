@@ -180,7 +180,7 @@ public final class XdvdfsExtractor {
             if (output == null) throw new IOException("Cannot write the extraction manifest.");
             BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(output, StandardCharsets.UTF_8));
             writer.write("FIFA 17 XDVDFS extraction manifest\n");
-            writer.write("Status: COMPLETE - all enumerated regular file payloads copied\n");
+            writer.write("Status: INCOMPLETE until the final completion marker is written\n");
             writer.write("Scope: XDVDFS-visible files only; proprietary containers remain byte-for-byte raw\n");
             writer.write("Format: Xbox 360 XDVDFS file-tree copy\n");
             writer.write("Partition offset: " + image.partitionOffset + "\n");
@@ -194,6 +194,8 @@ public final class XdvdfsExtractor {
                 writer.write((entry.directory ? "DIR" : "FILE") + " | " + entry.size
                         + " | " + entry.offset + " | " + hash + " | " + entry.path + "\n");
             }
+            writer.flush();
+            writer.write("\nCOMPLETION: COMPLETE - every enumerated regular file passed destination read-back verification\n");
             writer.flush();
         } catch (IOException error) {
             try { DocumentsContract.deleteDocument(resolver, document); } catch (Exception ignored) {}
