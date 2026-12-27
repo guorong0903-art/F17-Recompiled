@@ -26,11 +26,9 @@ F17 compiles the upstream CMake project into `libxeo.so` inside its own APK. The
 F17 opens the selected document read-only and keeps a `ParcelFileDescriptor` alive during the game session. It passes `/proc/self/fd/N` as Xenia's `target` cvar, avoiding a second copy of a multi-gigabyte ISO. Xeo's touch-controller overlay and JNI gamepad-state callback are used inside the game activity.
 
 ## FIFA 17 USA gate
-The read-only inspector checks common raw XISO/XGD1/XGD2/XGD3 partition offsets, validates the XDVDFS volume descriptor, traverses the directory tree to `default.xex`, and reads:
-- the XEX2 security block's region field at offset `0x178` relative to that block; and
-- the XEX optional execution-info header (`0x00040006`) to read the title ID.
+The read-only inspector checks common raw XISO/XGD1/XGD2/XGD3 partition offsets, validates the XDVDFS volume descriptor, traverses the directory tree to `default.xex`, and reads the XEX optional execution-info header (`0x00040006`) to verify the FIFA 17 Xbox 360 title ID `0x454109F4`.
 
-Launch is permitted only for FIFA 17 Xbox 360 title ID `0x454109F4` and NTSC-U region `0x000000FF`. Other titles/regions are rejected; missing or malformed metadata stays unknown and cannot launch. This checks declared metadata, not cryptographic authenticity or completeness of the dump.
+The current implementation deliberately does not apply an XEX region-mask allow-list: NTSC-U, PAL/Europe, NTSC-J and region-free FIFA 17 images can pass the title-ID gate. Other titles are rejected; missing or malformed metadata stays unknown and cannot launch. This checks declared metadata, not cryptographic authenticity or completeness of the dump.
 
 ## 1.0.0-alpha integration limits
 - The source and JNI boundary are integrated. The build now targets the ARM64 A64 PPC JIT and includes the Android HID driver; CI must still complete a native build, tests, lint and ARM64 package verification before an APK artifact is considered ready.
@@ -41,7 +39,7 @@ Launch is permitted only for FIFA 17 Xbox 360 title ID `0x454109F4` and NTSC-U r
 - Physical-device testing remains required for ISO access, GPU initialization, gameplay, controls, exit, save behaviour and crash recovery.
 
 ## Session exit and resume
-The launcher retains the selected ISO URI and persistable read permission separately from `last_session_started`. If Resume last game is selected and a previous session started successfully, opening the app verifies the saved image and starts the game. The gameplay activity exposes an always-visible F17 MENU button and Android Back menu. RETURN TO F17 MENU clears only `last_session_started` and finishes the game activity; the existing MainActivity is revealed with the ISO and permissions preserved. EXIT F17 APP clears the resume marker and closes the task. Crashes and failed native initialization also clear the marker.
+The launcher retains the selected ISO URI and persistable read permission separately from `last_session_started`. If Resume last game is selected and a previous session started successfully, opening the app verifies the saved image and starts the game. The gameplay activity exposes an always-visible F17 MENU button and Android Back menu. RETURN TO F17 MENU clears only `last_session_started` and finishes the game activity; the existing MainActivity is revealed with the ISO and permissions preserved. EXIT F17 APP keeps the resume marker and closes the task; the next cold launch attempts to resume the last session. Crashes and failed native initialization also clear the marker.
 
 ## Driver package manager
 F17 can import ZIP/APK bundles containing native libraries or a raw little-endian ARM64 ELF `.so`, validate package structure, store the original package privately and let the user set a display alias. Turnip is shown as an Adreno-only profile. The active renderer remains Android's System Vulkan driver in this alpha: the app does not replace vendor HAL files, install system drivers, or dynamically load arbitrary driver libraries. Preferred profile selection is metadata only pending a reviewed native loader and per-device validation.
