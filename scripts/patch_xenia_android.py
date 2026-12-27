@@ -587,7 +587,7 @@ def main() -> None:
     if not WINDOWED_CONTEXT_SOURCE.is_file():
         fail(f"Xeo Android windowed-app context is missing: {WINDOWED_CONTEXT_SOURCE}")
     context_text = WINDOWED_CONTEXT_SOURCE.read_text(encoding="utf-8")
-    early_cvar_path = "xe::InitializeAndroidAppFromMainThread(\\n      AConfiguration_getSdkVersion(configuration_), ui_thread_jni_env_,\\n      application_context_init_ref, launch_arguments_bundle_init_ref);"
+    early_cvar_path = "xe::InitializeAndroidAppFromMainThread(\n      AConfiguration_getSdkVersion(configuration_), ui_thread_jni_env_,\n      application_context_init_ref, launch_arguments_bundle_init_ref);"
     if early_cvar_path not in context_text:
         fail("Xeo no longer forwards the launch Bundle into Android initialization before app creation.")
     if context_text.count("InitializeAndroidAppFromMainThread(") != 1:
@@ -599,25 +599,25 @@ def main() -> None:
     if not JNI_SOURCE.is_file():
         fail(f"Xeo Android JNI bridge is missing: {JNI_SOURCE}")
     jni_text = JNI_SOURCE.read_text(encoding="utf-8")
-    late_parse = "  if (cvarBundle) {\\n    cvar::ParseLaunchArgumentsFromAndroidBundle(cvarBundle);\\n  }\\n"
+    late_parse = "  if (cvarBundle) {\n    cvar::ParseLaunchArgumentsFromAndroidBundle(cvarBundle);\n  }\n"
     if late_parse in jni_text:
         jni_text = jni_text.replace(late_parse, "", 1)
     if "cvar::ParseLaunchArgumentsFromAndroidBundle(cvarBundle)" in jni_text:
         fail("Late duplicate launch-argument parsing remains in the JNI shim.")
-    jni_text = jni_text.replace('#include "xenia/base/cvar.h"\\n', "")
+    jni_text = jni_text.replace('#include "xenia/base/cvar.h"\n', "")
     jni_text = jni_text.replace(
-        "  // JniActivityInitializeWindowedAppOnCreate internally calls\\n"
-        "  // InitializeAndroidAppFromMainThread with the cvarBundle so all cvars\\n"
-        "  // (including \\"target\\" and \\"target_trace_file\\") are parsed before\\n"
-        "  // the emulator thread starts.\\n",
-        "  // The Xeo windowed context reads EXTRA_CVARS from the Activity Intent\\n"
-        "  // and parses it inside InitializeAndroidAppFromMainThread, before\\n"
-        "  // InitializeApp creates the emulator.\\n"
+        "  // JniActivityInitializeWindowedAppOnCreate internally calls\n"
+        "  // InitializeAndroidAppFromMainThread with the cvarBundle so all cvars\n"
+        "  // (including \"target\" and \"target_trace_file\") are parsed before\n"
+        "  // the emulator thread starts.\n",
+        "  // The Xeo windowed context reads EXTRA_CVARS from the Activity Intent\n"
+        "  // and parses it inside InitializeAndroidAppFromMainThread, before\n"
+        "  // InitializeApp creates the emulator.\n"
     )
     jni_text = jni_text.replace(
-        "  // If a cvar bundle was supplied by the launching Intent, parse it now so\\n"
-        "  // cvars set per-launch (e.g. \\"target\\") override any persisted config.\\n"
-        "  // The upstream cvar system merges these on top of any already-set values.\\n",
+        "  // If a cvar bundle was supplied by the launching Intent, parse it now so\n"
+        "  // cvars set per-launch (e.g. \"target\") override any persisted config.\n"
+        "  // The upstream cvar system merges these on top of any already-set values.\n",
         ""
     )
     for include in (
