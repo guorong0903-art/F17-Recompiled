@@ -35,7 +35,10 @@ public final class RuntimeBridge {
         for (String abi : Build.SUPPORTED_ABIS) if ("arm64-v8a".equals(abi)) return true;
         return false;
     }
-    // This is only a coarse Android package-manager preflight. It cannot query\n    // VkPhysicalDeviceFeatures (for example independentBlend); Xeo must perform\n    // the authoritative Vulkan feature check during native graphics startup.\n    private static boolean hasVulkan10(Context context) {
+      // This is only a coarse Android package-manager preflight. It cannot query
+    // VkPhysicalDeviceFeatures (for example independentBlend); Xeo must perform
+    // the authoritative Vulkan feature check during native graphics startup.
+    private static boolean hasVulkan10(Context context) {
         for (FeatureInfo f : context.getPackageManager().getSystemAvailableFeatures())
             if ("android.hardware.vulkan.version".equals(f.name)) return f.version >= 0x00400000;
         return false;
