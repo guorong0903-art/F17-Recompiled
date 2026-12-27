@@ -108,14 +108,16 @@ public final class XdvdfsExtractor {
                 }
                 String safeName = uniqueName(resolver, treeUri, parent, fileName);
                 Uri partial = null;
+                Uri finalDocument = null;
+                String sourceHash = null;
                 try {
                     partial = DocumentsContract.createDocument(resolver, parent,
                             "application/octet-stream", "." + safeName + ".f17-partial");
                     if (partial == null) throw new IOException("The destination provider could not create a temporary file.");
                     try (OutputStream output = resolver.openOutputStream(partial, "w")) {
                         if (output == null) throw new FileNotFoundException("Cannot write to the selected destination.");
-                        sha256ByPath.put(entry.path, copyExtent(channel, entry.offset, entry.size, output, completed,
-                                totalBytes, entry.path, listener));
+                        sourceHash = copyExtent(channel, entry.offset, entry.size, output, completed,
+                                totalBytes, entry.path, listener);
                     }
                     Uri renamed = null;
                     try {
@@ -124,7 +126,9 @@ public final class XdvdfsExtractor {
                         // Some SAF providers do not implement rename. Fall back to a
                         // second streamed copy, then remove the temporary document.
                     }
-                    if (renamed == null) {
+                    if (renamed != null) {
+                        finalDocument = renamed;
+                    } else {
                         Uri finalFile = DocumentsContract.createDocument(resolver, parent,
                                 "application/octet-stream", safeName);
                         if (finalFile == null) throw new IOException("The destination provider cannot finalize the extracted file.");
@@ -139,7 +143,10 @@ public final class XdvdfsExtractor {
                             throw error;
                         }
                         DocumentsContract.deleteDocument(resolver, partial);
+                        finalDocument = finalFile;
                     }
+                    verifyDestination(resolver, finalDocument, entry.size, sourceHash, entry.path);
+                    sha256ByPath.put(entry.path, sourceHash);
                 } catch (IOException error) {
                     if (partial != null) {
                         try { DocumentsContract.deleteDocument(resolver, partial); } catch (Exception ignored) {}
@@ -188,6 +195,31 @@ public final class XdvdfsExtractor {
         } catch (IOException error) {
             try { DocumentsContract.deleteDocument(resolver, document); } catch (Exception ignored) {}
             throw error;
+        }
+    }
+
+    private static void verifyDestination(ContentResolver resolver, Uri document, long expectedSize,
+                                          String expectedHash, String path) throws IOException {
+        if (document == null || expectedHash == null) throw new IOException("Missing finalized file for " + path);
+        MessageDigest digest;
+        try { digest = MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException impossible) { throw new IOException("SHA-256 is unavailable.", impossible); }
+        long count = 0;
+        byte[] buffer = new byte[BUFFER_SIZE];
+        try (InputStream input = resolver.openInputStream(document)) {
+            if (input == null) throw new IOException("Cannot read back extracted file: " + path);
+            int n;
+            while ((n = input.read(buffer)) != -1) {
+                if (count > Long.MAX_VALUE - n) throw new IOException("Destination file size overflow: " + path);
+                count += n;
+                digest.update(buffer, 0, n);
+            }
+        }
+        StringBuilder hex = new StringBuilder(64);
+        for (byte value : digest.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+        if (count != expectedSize || !hex.toString().equals(expectedHash)) {
+            try { DocumentsContract.deleteDocument(resolver, document); } catch (Exception ignored) {}
+            throw new IOException("Destination read-back verification failed for " + path);
         }
     }
 
