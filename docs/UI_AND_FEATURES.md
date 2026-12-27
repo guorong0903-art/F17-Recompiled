@@ -26,7 +26,7 @@ Performance Profiles save presets for internal resolution, output scaler, FSR sh
 | Feature | Current state |
 |---|---|
 | Xenia / Xeo ARM64 runtime | Native library is integrated into the APK build; FIFA 17 physical-device boot remains unverified |
-| ISO validation | Read-only FIFA 17 title-ID and NTSC-U region gate |
+| ISO validation | Read-only FIFA 17 title-ID gate; NTSC-U, PAL/Europe, NTSC-J and region-free metadata are accepted |
 | Internal resolution | Passed to Xenia through RuntimeBridge |
 | FPS limit (30/60) | Passed to the Xenia configuration bundle; effective pacing requires gameplay testing |
 | VSync | Passed to the Xenia configuration bundle; requires gameplay testing |
