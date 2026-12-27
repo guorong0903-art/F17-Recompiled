@@ -21,10 +21,11 @@ rename support use a second streamed copy to finalize a temporary file.
 
 After each source file is streamed, the extractor records its SHA-256 digest in
 `FIFA17_XDVDFS_MANIFEST.txt`, alongside the path, byte length, and source image
-offset. The manifest is marked COMPLETE only after all enumerated regular files
-have been copied and the aggregate file/byte totals match the scan. These hashes
-are calculated from bytes read from the source image during copying; they are
-not yet a second-pass read-back verification of the destination provider.
+offset. It then reopens the finalized destination document and checks both its
+byte length and SHA-256 against the source digest. A file that fails read-back
+verification is rejected and its incomplete destination document is removed.
+The manifest is marked COMPLETE only after all enumerated regular files pass
+this check and the aggregate file/byte totals match the scan.
 
 ## What extraction does and does not mean
 
